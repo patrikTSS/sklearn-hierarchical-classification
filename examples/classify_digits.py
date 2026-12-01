@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 """
 Example of using the hierarchical classifier to classify (a subset of) the digits data set.
 
@@ -6,17 +5,19 @@ Demonstrated some of the capabilities, e.g using a Pipeline as the base estimato
 defining a non-trivial class hierarchy, etc.
 
 """
-from sklearn import svm
+
+import numpy as np
+from sklearn.calibration import CalibratedClassifierCV
+from sklearn.datasets import load_digits
 from sklearn.decomposition import TruncatedSVD
 from sklearn.metrics import classification_report
 from sklearn.model_selection import train_test_split
 from sklearn.pipeline import make_pipeline
+from sklearn.svm import SVC
 
-from sklearn_hierarchical_classification.classifier import HierarchicalClassifier
+from sklearn_hierarchical_classification import HierarchicalClassifier
 from sklearn_hierarchical_classification.constants import ROOT
 from sklearn_hierarchical_classification.metrics import h_fbeta_score, multi_labeled
-from sklearn_hierarchical_classification.tests.fixtures import make_digits_dataset
-
 
 # Used for seeding random state
 RANDOM_STATE = 42
@@ -44,20 +45,15 @@ def classify_digits():
     }
     base_estimator = make_pipeline(
         TruncatedSVD(n_components=24),
-        svm.SVC(
-            gamma=0.001,
-            kernel="rbf",
-            probability=True
-        ),
+        CalibratedClassifierCV(SVC(gamma=0.001, kernel="rbf"), ensemble=False),
     )
     clf = HierarchicalClassifier(
         base_estimator=base_estimator,
         class_hierarchy=class_hierarchy,
     )
-    X, y = make_digits_dataset(
-        targets=[1, 7, 3, 8, 9],
-        as_str=False,
-    )
+    X, y = load_digits(return_X_y=True)
+    ix = np.isin(y, [1, 7, 3, 8, 9])
+    X, y = X[np.where(ix)], y[np.where(ix)]
     # cast the targets to strings so we have consistent typing of labels across hierarchy
     y = y.astype(str)
 
