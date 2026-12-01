@@ -2,6 +2,7 @@
 Graph processing helpers.
 
 """
+
 from collections import defaultdict
 
 from networkx import all_simple_paths
@@ -32,19 +33,13 @@ def rollup_nodes(graph, source, targets, mlb=None):
                 if label not in result_cache:
                     result_cache[label] = list(all_simple_paths(G=graph, source=source, target=mlb.classes_[label]))
                 all_paths = result_cache[label]
-                result_row.extend([
-                    path[1]
-                    for path in all_paths
-                ])
+                result_row.extend([path[1] for path in all_paths if len(path) > 1])
             resultset.append(result_row)
         else:
             if node_id not in result_cache:
                 result_cache[node_id] = list(all_simple_paths(G=graph, source=source, target=node_id))
             all_paths = result_cache[node_id]
-            resultset.append([
-                path[1]
-                for path in all_paths
-            ])
+            resultset.append([path[1] for path in all_paths if len(path) > 1])
 
     assert len(resultset) == len(targets)
 
@@ -52,16 +47,8 @@ def rollup_nodes(graph, source, targets, mlb=None):
 
 
 def root_nodes(graph):
-    return (
-        node
-        for node, in_degree in graph.in_degree()
-        if in_degree == 0
-    )
+    return (node for node, in_degree in graph.in_degree() if in_degree == 0)
 
 
 def terminal_nodes(graph):
-    return (
-        node
-        for node, out_degree in graph.out_degree()
-        if out_degree == 0
-    )
+    return (node for node, out_degree in graph.out_degree() if out_degree == 0)

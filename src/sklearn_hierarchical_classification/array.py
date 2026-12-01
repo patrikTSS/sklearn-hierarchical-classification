@@ -1,9 +1,9 @@
 """Helpers for workings with sequences and (numpy) arrays."""
+
 from itertools import chain
 
-from scipy.sparse import csr_matrix, issparse
-
 import numpy as np
+from scipy.sparse import csr_matrix, issparse
 
 
 def flatten_list(lst):
@@ -18,12 +18,16 @@ def apply_along_rows(func, X):
 
     """
     if issparse(X):
-        return np.array([func(X.getrow(i)) for i in range(X.shape[0])], dtype=object)
+        return np.array([func(X[i : i + 1]) for i in range(X.shape[0])], dtype=object)
     else:
         # XXX might break vis-a-vis this issue merging: https://github.com/numpy/numpy/pull/8511
         # See discussion over issue with truncated string when using np.apply_along_axis here:
         #   https://github.com/numpy/numpy/issues/8352
-        return np.ma.apply_along_axis(lambda x: func(x.reshape(1, -1)), axis=1, arr=X,)
+        return np.ma.apply_along_axis(
+            lambda x: func(x.reshape(1, -1)),
+            axis=1,
+            arr=X,
+        )
 
 
 def apply_rollup_Xy(X, y):
@@ -111,7 +115,7 @@ def apply_rollup_Xy_raw(X, y):
     # Our goal is to expand the equal labelsets into their own row within X
     # We do this by repeating each row exactly "labelset" times
     X_rows = []
-    for i, labelset in enumerate(y):
+    for labelset in y:
         labelset_sz = len(labelset)
         for j in range(labelset_sz):
             X_rows.append(X[j])

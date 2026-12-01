@@ -2,6 +2,7 @@
 Hierarchical classifier interface.
 
 """
+
 import numpy as np
 from networkx import DiGraph, is_tree
 from scipy.sparse import csr_matrix
@@ -13,12 +14,13 @@ from sklearn.base import (
 )
 from sklearn.dummy import DummyClassifier
 from sklearn.linear_model import LogisticRegression
+from sklearn.pipeline import Pipeline
 from sklearn.utils.multiclass import check_classification_targets
 from sklearn.utils.validation import (
     check_array,
     check_consistent_length,
     check_is_fitted,
-    check_X_y,
+    validate_data,
 )
 
 from sklearn_hierarchical_classification.array import (
@@ -45,7 +47,7 @@ from sklearn_hierarchical_classification.validation import (
 
 
 @logger
-class HierarchicalClassifier(BaseEstimator, ClassifierMixin, MetaEstimatorMixin):
+class HierarchicalClassifier(ClassifierMixin, MetaEstimatorMixin, BaseEstimator):
     """Hierarchical classification strategy
 
     Hierarchical classification deals with the scenario where our target classes have
@@ -182,7 +184,7 @@ class HierarchicalClassifier(BaseEstimator, ClassifierMixin, MetaEstimatorMixin)
         mlb=None,
         mlb_prediction_threshold=0.0,
         use_decision_function=False,
-        force_all_finite=True,
+        ensure_all_finite=True,
     ):
         self.base_estimator = base_estimator
         self.class_hierarchy = class_hierarchy
@@ -196,7 +198,12 @@ class HierarchicalClassifier(BaseEstimator, ClassifierMixin, MetaEstimatorMixin)
         self.mlb = mlb
         self.mlb_prediction_threshold = mlb_prediction_threshold
         self.use_decision_function = use_decision_function
-        self.force_all_finite = force_all_finite
+        self.ensure_all_finite = ensure_all_finite
+
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        tags.input_tags.sparse = True
+        return tags
 
     def fit(self, X, y=None, sample_weight=None):
         """Fit underlying classifiers.
@@ -226,48 +233,37 @@ class HierarchicalClassifier(BaseEstimator, ClassifierMixin, MetaEstimatorMixin)
             y = check_array(
                 y,
                 accept_sparse="csr",
-                force_all_finite=True,
+                ensure_all_finite=True,
                 ensure_2d=False,
                 dtype=None,
             )
             if len(X) != y.shape[0]:
                 raise ValueError("bad input shape: len(X) != y.shape[0]")
         else:
-            X, y = check_X_y(
-                X, y, accept_sparse="csr", force_all_finite=self.force_all_finite
-            )
+            X, y = validate_data(self, X, y, accept_sparse="csr", ensure_all_finite=self.ensure_all_finite)
 
         check_classification_targets(y)
         if sample_weight is not None:
+            sample_weight = np.asarray(sample_weight, dtype=float)
             check_consistent_length(y, sample_weight)
 
         # Check that parameter assignment is consistent
         self._check_parameters()
 
         # Initialize NetworkX Graph from input class hierarchy
-        self.class_hierarchy_ = self.class_hierarchy or make_flat_hierarchy(
-            list(np.unique(y)), root=self.root
-        )
+        self.class_hierarchy_ = self.class_hierarchy or make_flat_hierarchy(list(np.unique(y)), root=self.root)
         self.graph_ = DiGraph(self.class_hierarchy_)
         self.is_tree_ = is_tree(self.graph_)
-        self.classes_ = list(node for node in self.graph_.nodes() if node != self.root)
+        self.classes_ = [node for node in self.graph_.nodes() if node != self.root]
 
         if self.feature_extraction == "preprocessed":
             # When not in raw mode, recursively build training feature sets for each node in graph
-            with self._progress(
-                total=self.n_classes_ + 1, desc="Building features"
-            ) as progress:
-                self._recursive_build_features(
-                    X, y, node_id=self.root, progress=progress
-                )
+            with self._progress(total=self.n_classes_ + 1, desc="Building features") as progress:
+                self._recursive_build_features(X, y, node_id=self.root, progress=progress)
 
         # Recursively train base classifiers
-        with self._progress(
-            total=self.n_classes_ + 1, desc="Training base classifiers"
-        ) as progress:
-            self._recursive_train_local_classifiers(
-                X, y, node_id=self.root, progress=progress, sample_weight=sample_weight
-            )
+        with self._progress(total=self.n_classes_ + 1, desc="Training base classifiers") as progress:
+            self._recursive_train_local_classifiers(X, y, node_id=self.root, progress=progress, sample_weight=sample_weight)
 
         self._delete_trainingsdata()
 
@@ -299,11 +295,9 @@ class HierarchicalClassifier(BaseEstimator, ClassifierMixin, MetaEstimatorMixin)
         if self.feature_extraction == "raw":
             return np.array([_classify(X[i]) for i in range(len(X))])
         else:
-            X = check_array(X, accept_sparse="csr")
+            X = validate_data(self, X, accept_sparse="csr", ensure_all_finite=self.ensure_all_finite, reset=False)
 
-        y_pred = apply_along_rows(
-            _classify, X=X, force_all_finite=self.force_all_finite
-        )
+        y_pred = apply_along_rows(_classify, X=X)
         return y_pred
 
     def predict_proba(self, X):
@@ -330,9 +324,7 @@ class HierarchicalClassifier(BaseEstimator, ClassifierMixin, MetaEstimatorMixin)
         if self.feature_extraction == "raw":
             return np.array([_classify(X[i]) for i in range(len(X))])
         else:
-            X = check_array(
-                X, accept_sparse="csr", force_all_finite=self.force_all_finite
-            )
+            X = validate_data(self, X, accept_sparse="csr", ensure_all_finite=self.ensure_all_finite, reset=False)
 
         y_pred = apply_along_rows(_classify, X=X)
         return y_pred
@@ -361,9 +353,7 @@ class HierarchicalClassifier(BaseEstimator, ClassifierMixin, MetaEstimatorMixin)
         if self.feature_extraction == "raw":
             return np.array([_classify(X[i]) for i in range(len(X))])
         else:
-            X = check_array(
-                X, accept_sparse="csr", force_all_finite=self.force_all_finite
-            )
+            X = validate_data(self, X, accept_sparse="csr", ensure_all_finite=self.ensure_all_finite, reset=False)
 
         y_pred = apply_along_rows(_classify, X=X)
         return y_pred
@@ -394,14 +384,16 @@ class HierarchicalClassifier(BaseEstimator, ClassifierMixin, MetaEstimatorMixin)
             # Already visited this node in feature building phase
             return self.graph_.nodes[node_id]["X"]
 
-        self.logger.debug("Building features for node: %s", node_id)
+        self.logger.debug(f"Building features for node: {node_id}")
         progress.update(1)
 
         if self.graph_.out_degree(node_id) == 0:
             # Leaf node
             indices = np.flatnonzero(y == node_id)
             self.graph_.nodes[node_id]["X"] = self._build_features(
-                X=X, y=y, indices=indices,
+                X=X,
+                y=y,
+                indices=indices,
             )
 
             return self.graph_.nodes[node_id]["X"]
@@ -410,16 +402,23 @@ class HierarchicalClassifier(BaseEstimator, ClassifierMixin, MetaEstimatorMixin)
         if self.feature_extraction == "raw":
             self.graph_.nodes[node_id]["X"] = []
         else:
-            self.graph_.nodes[node_id]["X"] = csr_matrix(X.shape, dtype=X.dtype,)
+            self.graph_.nodes[node_id]["X"] = csr_matrix(
+                X.shape,
+                dtype=X.dtype,
+            )
 
         for child_node_id in self.graph_.successors(node_id):
             self.graph_.nodes[node_id]["X"] += self._recursive_build_features(
-                X=X, y=y, node_id=child_node_id, progress=progress,
+                X=X,
+                y=y,
+                node_id=child_node_id,
+                progress=progress,
             )
 
         # Build and store metafeatures for node
         self.graph_.nodes[node_id][METAFEATURES] = self._build_metafeatures(
-            X=self.graph_.nodes[node_id]["X"], y=y,
+            X=self.graph_.nodes[node_id]["X"],
+            y=y,
         )
 
         # Append training data tagged with current (intermediate) node if any, and propagate up
@@ -431,7 +430,9 @@ class HierarchicalClassifier(BaseEstimator, ClassifierMixin, MetaEstimatorMixin)
 
         indices = np.flatnonzero(y == node_id)
         X_out = self.graph_.nodes[node_id]["X"] + self._build_features(
-            X=X, y=y, indices=indices,
+            X=X,
+            y=y,
+            indices=indices,
         )
         return X_out
 
@@ -480,16 +481,20 @@ class HierarchicalClassifier(BaseEstimator, ClassifierMixin, MetaEstimatorMixin)
             # In raw mode, we do not know which training examples are "zeroed out" for which node
             # since we do not recursively build features until the recursive training phase which comes afterwards.
             # Therefore, the number of targets is simply the number of unique labels in y
-            return dict(n_samples=len(X), n_targets=len(np.unique(y)),)
+            return {
+                "n_samples": len(X),
+                "n_targets": len(np.unique(y)),
+            }
 
         # Indices of non-zero rows in X, i.e rows corresponding to relevant samples for this node.
         ix = nnz_rows_ix(X)
 
-        return dict(n_samples=len(ix), n_targets=len(np.unique(y[ix])),)
+        return {
+            "n_samples": len(ix),
+            "n_targets": len(np.unique(y[ix])),
+        }
 
-    def _recursive_train_local_classifiers(
-        self, X, y, node_id, progress, sample_weight=None
-    ):
+    def _recursive_train_local_classifiers(self, X, y, node_id, progress, sample_weight=None):
         if CLASSIFIER in self.graph_.nodes[node_id]:
             # Already trained classifier at this node, skip
             return
@@ -507,15 +512,13 @@ class HierarchicalClassifier(BaseEstimator, ClassifierMixin, MetaEstimatorMixin)
             )
 
     def _train_local_classifier(self, X, y, node_id, sample_weight=None):
-        if self.graph_.out_degree(node_id) == 0:
-            # Leaf node
-            if self.algorithm == "lcpn":
-                # Leaf nodes do not get a classifier assigned in LCPN algorithm mode.
-                self.logger.debug(
-                    "_train_local_classifier() - skipping leaf node %s when algorithm is 'lcpn'",
-                    node_id,
-                )
-                return
+        if self.graph_.out_degree(node_id) == 0 and self.algorithm == "lcpn":
+            # Leaf nodes do not get a classifier assigned in LCPN algorithm mode.
+            self.logger.debug(
+                "_train_local_classifier() - skipping leaf node %s when algorithm is 'lcpn'",
+                node_id,
+            )
+            return
 
         if self.feature_extraction == "raw":
             X_ = X
@@ -561,7 +564,7 @@ class HierarchicalClassifier(BaseEstimator, ClassifierMixin, MetaEstimatorMixin)
         num_targets = len(np.unique(y_))
 
         self.logger.debug(
-            "_train_local_classifier() - Training local classifier for node: %s, X_.shape: %s, len(y): %s, n_targets: %s",  # noqa:E501
+            "_train_local_classifier() - Training local classifier for node: %s, X_.shape: %s, len(y): %s, n_targets: %s",
             node_id,
             Xl,
             len(y_),
@@ -572,7 +575,7 @@ class HierarchicalClassifier(BaseEstimator, ClassifierMixin, MetaEstimatorMixin)
             # No training data could be materialized for current node
             # TODO: support a "strict" mode flag to explicitly enable/disable fallback logic here?
             self.logger.warning(
-                "_train_local_classifier() - not enough training data available to train, classification in branch will terminate at node %s",  # noqa:E501
+                "_train_local_classifier() - not enough training data available to train, classification in branch will terminate at node %s",
                 node_id,
             )
             return
@@ -581,34 +584,50 @@ class HierarchicalClassifier(BaseEstimator, ClassifierMixin, MetaEstimatorMixin)
             # TODO: support a "strict" mode flag to explicitly enable/disable fallback logic here?
             constant = y_[0]
             self.logger.debug(
-                "_train_local_classifier() - only a single target (child node) available to train classifier for node %s, Will trivially predict %s",  # noqa:E501
+                "_train_local_classifier() - only a single target (child node) available to train classifier for node %s, Will trivially predict %s",
                 node_id,
                 constant,
             )
 
-            clf = DummyClassifier(strategy="constant", constant=constant)
+            # sklearn validates `constant` as int/str/array-like, so numpy scalars (e.g. np.float64) must be wrapped.
+            clf = DummyClassifier(strategy="constant", constant=np.atleast_1d(constant))
         else:
             clf = self._base_estimator_for(node_id)
 
         if self.feature_extraction == "raw":
             if len(X_) > 0:
-                clf.fit(X=X_, y=y_, sample_weight=sample_weight_)
+                self._fit_estimator(clf, X_, y_, sample_weight_)
                 self.logger.debug(
-                    "_train_local_classifier() - training node %s ",  # noqa:E501
+                    "_train_local_classifier() - training node %s ",
                     node_id,
                 )
                 self.graph_.nodes[node_id][CLASSIFIER] = clf
             else:
                 self.logger.debug(
-                    "_train_local_classifier() - could not train  node %s ",  # noqa:E501
+                    "_train_local_classifier() - could not train  node %s ",
                     node_id,
                 )
 
         else:
-            clf.fit(X=X_, y=y_, sample_weight=sample_weight_)
+            self._fit_estimator(clf, X_, y_, sample_weight_)
             self.graph_.nodes[node_id][CLASSIFIER] = clf
 
-    def _recursive_predict(self, x, root):  # noqa:C901 TODO: refactor
+    @staticmethod
+    def _fit_estimator(clf, X, y, sample_weight=None):
+        """Fit ``clf``, passing ``sample_weight`` only when given.
+
+        ``Pipeline.fit`` does not accept a bare ``sample_weight``, so for
+        pipelines the weights are routed to the final step.
+        """
+        fit_params = {}
+        if sample_weight is not None:
+            if isinstance(clf, Pipeline):
+                fit_params[f"{clf.steps[-1][0]}__sample_weight"] = sample_weight
+            else:
+                fit_params["sample_weight"] = sample_weight
+        clf.fit(X=X, y=y, **fit_params)
+
+    def _recursive_predict(self, x, root):
         if CLASSIFIER not in self.graph_.nodes[root]:
             return None, None
 
@@ -672,7 +691,9 @@ class HierarchicalClassifier(BaseEstimator, ClassifierMixin, MetaEstimatorMixin)
 
             if self.mlb is None:
                 if self._should_early_terminate(
-                    current_node=path[-1], prediction=prediction, score=score,
+                    current_node=path[-1],
+                    prediction=prediction,
+                    score=score,
                 ):
                     break
 
@@ -748,7 +769,8 @@ class HierarchicalClassifier(BaseEstimator, ClassifierMixin, MetaEstimatorMixin)
     def _make_base_estimator(self, node_id):
         """Create a default base estimator if a more specific one was not chosen by user."""
         return LogisticRegression(
-            solver="lbfgs", max_iter=1000, multi_class="multinomial",
+            solver="lbfgs",
+            max_iter=1000,
         )
 
     def _progress(self, total, desc, **kwargs):
