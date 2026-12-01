@@ -1,0 +1,38 @@
+[project]
+name = "sklearn-hierarchical-classification"
+version = "1.4.0"
+description = "Hierarchical classification interface extensions for scikit-learn"
+readme = "README.md"
+requires-python = ">=3.15,<3.16"
+dependencies = [
+  "networkx>=3.7",
+  "numpy>=2.5.5",
+  "scikit-learn>=1.9.1",
+  "scipy>=1.18.1",
+]
+
+[dependency-groups]
+dev = [
+  "inflect>=7.6.0",
+  "pyhamcrest>=2.1.0",
+  "pytest>=9.2.0",
+  "ruff>=0.17.6",
+  "ty>=0.0.112",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.10,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.ruff]
+preview = true
+fix = true
+line-length = 160
+target-version = "py315"
+
+[tool.ruff.lint]
+extend-select = ["formatting"]
+
+[tool.ty.environment]
+python-version = "3.15"
+extra-paths = ["src"]
