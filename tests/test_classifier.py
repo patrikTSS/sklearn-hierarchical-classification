@@ -2,6 +2,7 @@
 Unit-tests for the classifier interface.
 
 """
+
 from hamcrest import (
     assert_that,
     close_to,
@@ -13,25 +14,25 @@ from hamcrest import (
 )
 from networkx import DiGraph
 from numpy import where
-from sklearn import svm
+from sklearn.calibration import CalibratedClassifierCV
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import accuracy_score
 from sklearn.model_selection import train_test_split
 from sklearn.naive_bayes import MultinomialNB
 from sklearn.neighbors import KNeighborsClassifier
+from sklearn.svm import SVC
 from sklearn.utils.estimator_checks import check_estimator
 
 from sklearn_hierarchical_classification.classifier import HierarchicalClassifier
 from sklearn_hierarchical_classification.constants import CLASSIFIER, DEFAULT, ROOT
-from sklearn_hierarchical_classification.tests.fixtures import (
+from tests.fixtures import (
     make_classifier,
     make_classifier_and_data,
     make_clothing_graph_and_data,
     make_digits_dataset,
     make_mlb_classifier_and_data_with_feature_extraction_pipeline,
 )
-from sklearn_hierarchical_classification.tests.matchers import matches_graph
-
+from tests.matchers import matches_graph
 
 RANDOM_STATE = 42
 
@@ -78,7 +79,7 @@ def test_trivial_hierarchy_classification():
     y_pred = clf.predict(X_test)
     accuracy = accuracy_score(y_test, y_pred)
 
-    assert_that(accuracy, is_(close_to(1., delta=0.05)))
+    assert_that(accuracy, is_(close_to(1.0, delta=0.05)))
 
 
 def test_mlb_hierarchy_classification_with_feature_extraction_pipeline():
@@ -97,7 +98,7 @@ def test_mlb_hierarchy_classification_with_feature_extraction_pipeline():
     y_pred[where(y_pred == 0)] = -1
     accuracy = accuracy_score(y_test, y_pred > -0.2)
 
-    assert_that(accuracy, is_(close_to(.8, delta=0.05)))
+    assert_that(accuracy, is_(close_to(0.8, delta=0.05)))
 
 
 def test_base_estimator_as_dict():
@@ -110,7 +111,7 @@ def test_base_estimator_as_dict():
     clf = make_classifier(
         base_estimator={
             ROOT: KNeighborsClassifier(),
-            "B": svm.SVC(probability=True),
+            "B": CalibratedClassifierCV(SVC(), ensemble=False),
             DEFAULT: MultinomialNB(),
         },
         class_hierarchy=class_hierarchy,
@@ -129,7 +130,7 @@ def test_base_estimator_as_dict():
     clf.fit(X_train, y_train)
 
     assert_that(isinstance(clf.graph_.nodes[ROOT][CLASSIFIER], KNeighborsClassifier))
-    assert_that(isinstance(clf.graph_.nodes["B"][CLASSIFIER], svm.SVC))
+    assert_that(isinstance(clf.graph_.nodes["B"][CLASSIFIER], CalibratedClassifierCV))
     assert_that(isinstance(clf.graph_.nodes["A"][CLASSIFIER], MultinomialNB))
 
 
@@ -151,11 +152,7 @@ def test_nontrivial_hierarchy_leaf_classification():
         "A": [1, 7],
         "B": [3, 8, 9],
     }
-    base_estimator = svm.SVC(
-        gamma=0.001,
-        kernel="rbf",
-        probability=True
-    )
+    base_estimator = CalibratedClassifierCV(SVC(gamma=0.001, kernel="rbf"), ensemble=False)
     clf = make_classifier(
         base_estimator=base_estimator,
         class_hierarchy=class_hierarchy,
@@ -175,7 +172,7 @@ def test_nontrivial_hierarchy_leaf_classification():
     y_pred = clf.predict(X_test)
     accuracy = accuracy_score(y_test, y_pred)
 
-    assert_that(accuracy, is_(close_to(1., delta=0.02)))
+    assert_that(accuracy, is_(close_to(1.0, delta=0.02)))
 
 
 def test_intermediate_node_training_data():
@@ -194,7 +191,6 @@ def test_intermediate_node_training_data():
     base_estimator = LogisticRegression(
         solver="lbfgs",
         max_iter=1_000,
-        multi_class="multinomial",
     )
 
     clf = HierarchicalClassifier(
@@ -217,11 +213,7 @@ def test_nmlnp_strategy_with_float_stopping_criteria():
         "A": ["1", "5", "6", "7"],
         "B": ["2", "3", "4", "8", "9"],
     }
-    base_estimator = svm.SVC(
-        gamma=0.001,
-        kernel="rbf",
-        probability=True
-    )
+    base_estimator = CalibratedClassifierCV(SVC(gamma=0.001, kernel="rbf"), ensemble=False)
     clf = make_classifier(
         base_estimator=base_estimator,
         class_hierarchy=class_hierarchy,
@@ -254,11 +246,7 @@ def test_nmlnp_strategy_on_tree_with_dummy_classifier():
         "B": ["2", "3", "8", "9"],
         "C": ["4"],
     }
-    base_estimator = svm.SVC(
-        gamma=0.001,
-        kernel="rbf",
-        probability=True
-    )
+    base_estimator = CalibratedClassifierCV(SVC(gamma=0.001, kernel="rbf"), ensemble=False)
     clf = make_classifier(
         base_estimator=base_estimator,
         class_hierarchy=class_hierarchy,
@@ -299,11 +287,7 @@ def test_nmlnp_strategy_on_dag_with_dummy_classifier():
         "BC.1": ["3a"],
         "C": ["BC.1"],
     }
-    base_estimator = svm.SVC(
-        gamma=0.001,
-        kernel="rbf",
-        probability=True
-    )
+    base_estimator = CalibratedClassifierCV(SVC(gamma=0.001, kernel="rbf"), ensemble=False)
     clf = make_classifier(
         base_estimator=base_estimator,
         class_hierarchy=class_hierarchy,
